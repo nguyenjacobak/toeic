@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ Thống Theo Dõi Học Tập</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    
+    <script>
+        tailwind.config = { theme: { extend: { fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] } } } }
+    </script>
+    <style>
+        body { background-color: #f1f5f9; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .glass-card { background: white; border: 1px solid #e2e8f0; }
+        .task-row:hover .delete-btn { opacity: 1; visibility: visible; }
+        .fade-out { opacity: 0; transform: scale(0.95); transition: all 0.3s ease-out; }
+        
+        /* Hiệu ứng thanh thời gian chạy */
+        @keyframes shrink { from { width: 100%; } to { width: 0%; } }
+        .timer-bar { animation: shrink 10s linear forwards; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col items-center py-10 px-4">
+
+    <!-- Loader Màn hình chính -->
+    <div id="loader" class="fixed inset-0 bg-white z-50 flex flex-col justify-center items-center transition-all duration-500">
+        <div class="relative w-12 h-12 mb-4">
+            <div class="absolute inset-0 rounded-full border-4 border-slate-200"></div>
+            <div class="absolute inset-0 rounded-full border-4 border-blue-600 border-t-transparent animate-spin"></div>
+        </div>
+        <p class="text-slate-500 font-medium">Đang đồng bộ hệ thống...</p>
+    </div>
+
+    <!-- MODAL LÀM BÀI QUIZ -->
+    <div id="quizModal" class="fixed inset-0 bg-slate-900/90 backdrop-blur-sm z-[60] hidden flex-col justify-center items-center p-4">
+        <div class="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col">
+            <div class="bg-slate-50 p-6 border-b border-slate-100 flex justify-between items-center relative">
+                <!-- Thanh đếm ngược thời gian -->
+                <div class="absolute bottom-0 left-0 h-1 bg-blue-500 timer-bar" id="timerBar"></div>
+                
+                <div>
+                    <span class="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2 inline-block">Đang làm bài</span>
+                    <h2 class="text-xl font-bold text-slate-800" id="quizModalTitle">Câu hỏi 1/10</h2>
+                </div>
+                <div class="w-16 h-16 rounded-full border-4 border-slate-100 flex items-center justify-center relative">
+                    <span class="text-2xl font-bold text-slate-700" id="timerText">10</span>
+                </div>
+            </div>
+            <div class="p-8 flex-1">
+                <p class="text-xl font-semibold text-slate-800 mb-8 leading-relaxed" id="questionText">Nội dung câu hỏi hiển thị ở đây?</p>
+                <div class="grid grid-cols-1 gap-4" id="optionsContainer">
+                    <!-- Nút đáp án sinh tự động bằng JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL XEM LẠI QUIZ -->
+    <div id="reviewModal" class="fixed inset-0 bg-slate-900/90 backdrop-blur-sm z-[60] hidden flex-col justify-center items-center p-4">
+        <div class="bg-white rounded-3xl w-full max-w-3xl h-[80vh] overflow-hidden shadow-2xl flex flex-col">
+            <div class="bg-slate-50 p-6 border-b border-slate-100 flex justify-between items-center">
+                <h2 class="text-xl font-bold text-slate-800">Lịch sử làm bài</h2>
+                <button onclick="closeReview()" class="w-10 h-10 bg-slate-200 hover:bg-slate-300 rounded-full text-slate-700 flex items-center justify-center transition-colors"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto flex-1 space-y-6" id="reviewContainer">
+                <!-- Kết quả sinh tự động -->
+            </div>
+        </div>
+    </div>
+
+    <!-- GIAO DIỆN CHÍNH -->
+    <div class="w-full max-w-5xl">
+        <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4 bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-700 shadow-inner">
+                    <i class="fa-solid fa-bolt text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Hệ Thống Nhiệm Vụ</h1>
+                    <p id="sessionDate" class="text-slate-500 font-medium text-sm mt-0.5">Sẵn sàng hoạt động</p>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="promptAddQuiz()" class="px-5 py-3 font-semibold text-white bg-purple-600 rounded-xl shadow-md hover:bg-purple-700 transition-all flex items-center gap-2">
+                    <i class="fas fa-list-check"></i> Thêm Quiz
+                </button>
+                <button onclick="createNewSession()" class="px-5 py-3 font-semibold text-white bg-slate-900 rounded-xl shadow-md hover:bg-slate-800 transition-all flex items-center gap-2">
+                    <i class="fas fa-plus"></i> Tạo buổi mới
+                </button>
+            </div>
+        </header>
+
+        <main class="glass-card rounded-3xl shadow-xl shadow-slate-200/50 overflow-hidden flex flex-col">
+            <div class="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50/50">
+                <button onclick="changeSession(-1)" class="w-10 h-10 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 flex justify-center items-center transition-all shadow-sm">
+                    <i class="fas fa-chevron-left text-sm"></i>
+                </button>
+                <div class="text-center">
+                    <h2 id="sessionTitle" class="text-lg font-bold text-slate-800">Buổi ?</h2>
+                </div>
+                <button onclick="changeSession(1)" class="w-10 h-10 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 flex justify-center items-center transition-all shadow-sm">
+                    <i class="fas fa-chevron-right text-sm"></i>
+                </button>
+            </div>
+
+            <div class="overflow-x-auto min-h-[300px]">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-100 text-slate-500 text-xs uppercase tracking-wider bg-slate-50">
+                            <th class="py-3 px-6 font-semibold w-16 text-center">STT</th>
+                            <th class="py-3 px-6 font-semibold">Nội dung</th>
+                            <th class="py-3 px-6 font-semibold w-40 text-center">Nguyên</th>
+                            <th class="py-3 px-6 font-semibold w-40 text-center">Kiên</th>
+                            <th class="py-3 px-6 font-semibold w-16 text-center">Xóa</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-slate-100">
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="p-6 bg-slate-50 border-t border-slate-200">
+                <div class="flex gap-3">
+                    <input type="text" id="newContent" onkeypress="handleEnter(event)" placeholder="Nhập tên nhiệm vụ hoặc dán link URL..." class="flex-1 px-5 py-3.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-medium placeholder-slate-400 outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 transition-all shadow-sm text-base">
+                    <button onclick="optimisticAdd()" class="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors shadow-md shadow-blue-200 flex items-center gap-2">
+                        <i class="fas fa-paper-plane"></i> Gửi
+                    </button>
+                </div>
+            </div>
+        </main>
+        
+        <div class="mt-4 text-center">
+            <span id="syncStatus" class="text-xs font-semibold text-slate-400 flex items-center justify-center gap-2 opacity-0 transition-opacity">
+                <i class="fas fa-circle-notch animate-spin text-blue-500"></i> Đang đồng bộ...
+            </span>
+        </div>
+    </div>
+
+    <!-- ===== LOGIC ===== -->
+    <script>
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwf7JVaDYM6ywPCFcJ9csXQPQ2UkiE2Fvsjatmh9Ov3naUQiTpZFLlHXUaANVv0_7u_/exec';
+        
+        let allData = [];
+        let nguyenHis = [];
+        let kienHis = [];
+        let currentSession = 0;
+        let maxSession = 0;
+
+        // Biến trạng thái Quiz
+        let activeQuiz = null; 
+        let remainingQuestions = [];
+        let currentQuestion = null;
+        let quizTimer = null;
+        let timeLeft = 10;
+
+        const formatDate = (dateString) => {
+            if (!dateString) return "";
+            return new Date(dateString).toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric' });
+        };
+
+        async function initialLoad() {
+            try {
+                const response = await fetch(SCRIPT_URL);
+                const json = await response.json();
+                
+                // Cấu trúc JSON mới từ Apps Script
+                allData = json.mainData || [];
+                nguyenHis = json.nguyenHis || [];
+                kienHis = json.kienHis || [];
+
+                maxSession = allData.reduce((max, row) => Math.max(max, row.SessionID || 0), 0);
+                if(currentSession === 0) currentSession = maxSession; 
+                renderTable();
+            } catch (e) {
+                console.error("Lỗi:", e);
+                Swal.fire('Lỗi', 'Không thể tải dữ liệu', 'error');
+            }
+            document.getElementById('loader').classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        // ================= XỬ LÝ RENDER BẢNG CHÍNH =================
+
+        function formatContent(text) {
+            const textStr = String(text || '').trim();
+            if (!textStr) return ''; 
+            
+            // Xử lý hiển thị nếu là Quiz
+            if (textStr.startsWith("QUIZ_DATA|")) {
+                const parts = textStr.split('|');
+                const quizName = parts[2] || "Bài kiểm tra";
+                return `<span class="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-lg font-bold shadow-sm"><i class="fas fa-gamepad"></i> ${quizName}</span>`;
+            }
+
+            const urlRegex = /^(https?:\/\/[^\s]+)$/i;
+            if (urlRegex.test(textStr)) {
+                return `<a href="${textStr}" target="_blank" class="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 border border-slate-200 text-slate-700 hover:text-blue-600 rounded-lg font-semibold text-sm shadow-sm"><i class="fas fa-link text-xs"></i> Liên kết</a>`;
+            }
+            return `<span class="text-slate-700 font-semibold text-[15px]">${textStr}</span>`;
+        }
+
+        // Tạo UI cho cột người dùng (Nút tích hoặc Nút làm Quiz)
+        function createPersonUI(row, personName) {
+            const textStr = String(row.Content || '').trim();
+            
+            // NẾU LÀ QUIZ
+            if (textStr.startsWith("QUIZ_DATA|")) {
+                const parts = textStr.split('|');
+                const quizId = parts[1];
+                const totalQ = parseInt(parts[3] || 1); // Tổng số câu hỏi lưu ở index 3
+                
+                const historyData = personName === 'Nguyen' ? nguyenHis : kienHis;
+                const myQuizHis = historyData.filter(h => String(h.quiz_id) === String(quizId));
+                
+                const doneCount = myQuizHis.length;
+                const score = myQuizHis.filter(h => h.is_correct).length;
+
+                // Nếu đã làm xong
+                if(doneCount >= totalQ) {
+                    const color = (score/totalQ >= 0.5) ? 'text-green-600 bg-green-50 border-green-200' : 'text-orange-600 bg-orange-50 border-orange-200';
+                    return `
+                        <div class="flex flex-col items-center gap-1">
+                            <span class="px-3 py-1 text-xs font-bold rounded-full border ${color}">Điểm: ${score}/${totalQ}</span>
+                            <button onclick="reviewQuiz('${personName}', '${quizId}')" class="text-[11px] font-semibold text-slate-400 hover:text-blue-600 underline">Xem lại</button>
+                        </div>
+                    `;
+                } 
+                // Nếu chưa làm xong (hoặc đang làm dở)
+                else {
+                    const btnText = doneCount > 0 ? `Tiếp tục (${doneCount}/${totalQ})` : `Làm bài`;
+                    const btnColor = doneCount > 0 ? 'bg-amber-500 hover:bg-amber-600' : 'bg-blue-600 hover:bg-blue-700';
+                    return `
+                        <button onclick="startQuiz('${personName}', '${quizId}')" class="px-4 py-2 ${btnColor} text-white text-xs font-bold rounded-lg shadow-md transition-all transform hover:scale-105">
+                            ${btnText}
+                        </button>
+                    `;
+                }
+            } 
+            
+            // NẾU LÀ NHIỆM VỤ THƯỜNG (Checkbox)
+            else {
+                const isChecked = personName === 'Nguyen' ? row.Nguyen : row.Kien;
+                return `
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" class="sr-only peer" ${isChecked ? 'checked' : ''} onchange="optimisticToggle(${row.RowIndex}, '${personName}', this.checked)">
+                        <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 shadow-inner"></div>
+                    </label>
+                `;
+            }
+        }
+
+        function renderTable() {
+            const tableBody = document.getElementById('tableBody');
+            document.getElementById('sessionTitle').innerText = maxSession === 0 ? 'Trống' : `Buổi học ${currentSession}`;
+            
+            const sessionData = allData.filter(row => row.SessionID === currentSession && row.Content.trim() !== "");
+            const rawSessionData = allData.filter(row => row.SessionID === currentSession);
+            if(rawSessionData.length > 0) document.getElementById('sessionDate').innerHTML = `<i class="fa-regular fa-calendar text-slate-400"></i> Ngày: ${formatDate(rawSessionData[0].Date)}`;
+
+            if(sessionData.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="5" class="text-center py-10 text-slate-400 italic">Chưa có nhiệm vụ/Quiz nào.</td></tr>`;
+                return;
+            }
+
+            let html = '';
+            sessionData.forEach((row, index) => {
+                html += `
+                    <tr id="row-${row.RowIndex}" class="hover:bg-slate-50 transition-colors task-row bg-white">
+                        <td class="py-4 px-6 text-center font-bold text-slate-400 text-sm">${index + 1}</td>
+                        <td class="py-4 px-6">${formatContent(row.Content)}</td>
+                        <td class="py-4 px-6 text-center">${createPersonUI(row, 'Nguyen')}</td>
+                        <td class="py-4 px-6 text-center">${createPersonUI(row, 'Kien')}</td>
+                        <td class="py-4 px-6 text-center">
+                            <button onclick="optimisticDelete(${row.RowIndex})" class="delete-btn opacity-0 invisible w-8 h-8 rounded-full bg-red-50 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition-all">
+                                <i class="fas fa-trash-alt text-sm"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+            tableBody.innerHTML = html;
+        }
+
+        function changeSession(step) {
+            let nextSession = currentSession + step;
+            if(nextSession >= 1 && nextSession <= maxSession) { currentSession = nextSession; renderTable(); }
+        }
+
+        // ================= XỬ LÝ THÊM DỮ LIỆU CHUNG =================
+
+        function optimisticToggle(rowIndex, person, isChecked) {
+            const rowData = allData.find(r => r.RowIndex === rowIndex);
+            if(rowData) rowData[person] = isChecked;
+            backgroundSync('UPDATE_CHECKBOX', { rowIndex: rowIndex, person: person, checked: isChecked });
+        }
+
+        function optimisticAdd() {
+            const input = document.getElementById('newContent');
+            const val = input.value.trim();
+            if(!val) return;
+            if(maxSession === 0) return Swal.fire('Lỗi', 'Tạo buổi học trước!', 'warning');
+
+            const fakeRowIndex = -(Date.now()); 
+            allData.push({ RowIndex: fakeRowIndex, SessionID: currentSession, Date: new Date(), Content: val, Nguyen: false, Kien: false });
+            renderTable();
+            input.value = ''; 
+            backgroundSync('ADD_CONTENT', { sessionID: currentSession, content: val }, true);
+        }
+
+        function optimisticDelete(rowIndex) {
+            Swal.fire({
+                title: 'Xóa nhé?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#ef4444', confirmButtonText: 'Đồng ý'
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    document.getElementById(`row-${rowIndex}`)?.classList.add('fade-out');
+                    setTimeout(() => { allData = allData.filter(r => r.RowIndex !== rowIndex); renderTable(); }, 250);
+                    backgroundSync('DELETE_CONTENT', { rowIndex: rowIndex });
+                }
+            });
+        }
+
+        async function createNewSession() {
+            document.getElementById('loader').classList.remove('opacity-0', 'pointer-events-none');
+            await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'ADD_SESSION' }) });
+            currentSession = 0; 
+            await initialLoad();
+        }
+
+        // ================= XỬ LÝ LÔ QUIZ =================
+
+        async function promptAddQuiz() {
+            if(maxSession === 0) return Swal.fire('Lỗi', 'Tạo buổi học trước!', 'warning');
+            
+            const { value: text } = await Swal.fire({
+                title: 'Thêm bộ câu hỏi Quiz',
+                input: 'textarea',
+                inputLabel: 'Định dạng (Mỗi câu 1 dòng): quiz_id;question_id;question;op1;op2;op3;op4;correct',
+                inputPlaceholder: '1;1;Thủ đô VN?;Hà Nội;Huế;Đà Nẵng;HCM;1',
+                width: 600,
+                showCancelButton: true,
+                confirmButtonText: 'Lưu vào DB'
+            });
+
+            if (text) {
+                const lines = text.trim().split('\n');
+                const questions = [];
+                let quizId = "Unknown";
+                
+                for(let line of lines) {
+                    const parts = line.split(';');
+                    if(parts.length >= 8) {
+                        quizId = parts[0].trim();
+                        questions.push(parts.map(p => p.trim()));
+                    }
+                }
+
+                if(questions.length > 0) {
+                    document.getElementById('loader').classList.remove('opacity-0', 'pointer-events-none');
+                    await fetch(SCRIPT_URL, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            action: 'ADD_QUIZ_BATCH',
+                            sessionID: currentSession,
+                            quizID: quizId,
+                            quizTitle: `Bài Quiz ${quizId}|${questions.length}`, // Lưu lại tổng số câu
+                            questions: questions
+                        })
+                    });
+                    await initialLoad(); // Tải lại để hiện nút Quiz
+                } else {
+                    Swal.fire('Lỗi định dạng', 'Không tìm thấy câu hỏi hợp lệ', 'error');
+                }
+            }
+        }
+
+        // ================= THỰC THI LÀM QUIZ =================
+
+        async function startQuiz(person, quizId) {
+            Swal.fire({title: 'Đang tải đề...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            
+            try {
+                // Lấy data quiz từ backend
+                const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'GET_QUIZ_DATA', quizID: quizId }) });
+                const json = await res.json();
+                const allQuestions = json.questions;
+
+                // Lọc bỏ những câu đã làm trong lịch sử
+                const historyData = person === 'Nguyen' ? nguyenHis : kienHis;
+                const answeredIds = historyData.filter(h => String(h.quiz_id) === String(quizId)).map(h => String(h.question_id));
+                
+                remainingQuestions = allQuestions.filter(q => !answeredIds.includes(String(q.question_id)));
+
+                if(remainingQuestions.length === 0) {
+                    Swal.fire('Thành công', 'Bạn đã hoàn thành bài Quiz này!', 'success');
+                    await initialLoad(); // Update điểm
+                    return;
+                }
+
+                activeQuiz = { person, quizId, total: allQuestions.length, done: answeredIds.length };
+                Swal.close();
+                document.getElementById('quizModal').classList.remove('hidden');
+                document.getElementById('quizModal').classList.add('flex');
+                
+                nextQuestion();
+                
+            } catch (e) {
+                Swal.fire('Lỗi', 'Không thể tải đề thi', 'error');
+            }
+        }
+
+        function nextQuestion() {
+            if(remainingQuestions.length === 0) {
+                clearInterval(quizTimer);
+                document.getElementById('quizModal').classList.add('hidden');
+                document.getElementById('quizModal').classList.remove('flex');
+                Swal.fire('Hoàn thành', 'Đang tính điểm...', 'success');
+                initialLoad(); // Refresh để hiện điểm trên màn hình chính
+                return;
+            }
+
+            currentQuestion = remainingQuestions.shift(); // Lấy câu đầu tiên và xóa khỏi mảng
+            activeQuiz.done += 1;
+
+            document.getElementById('quizModalTitle').innerText = `Câu hỏi ${activeQuiz.done} / ${activeQuiz.total}`;
+            document.getElementById('questionText').innerText = currentQuestion.question;
+            
+            const optsContainer = document.getElementById('optionsContainer');
+            optsContainer.innerHTML = '';
+            
+            currentQuestion.options.forEach((opt, index) => {
+                optsContainer.innerHTML += `
+                    <button onclick="selectAnswer(${index + 1})" class="w-full text-left px-6 py-4 rounded-xl border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 text-slate-700 font-semibold transition-all focus:outline-none">
+                        <span class="mr-3 font-bold text-blue-500">${String.fromCharCode(65 + index)}.</span> ${opt}
+                    </button>
+                `;
+            });
+
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(quizTimer);
+            timeLeft = 10;
+            document.getElementById('timerText').innerText = timeLeft;
+            
+            // Reset CSS animation
+            const bar = document.getElementById('timerBar');
+            bar.style.animation = 'none';
+            bar.offsetHeight; /* trigger reflow */
+            bar.style.animation = null; 
+
+            quizTimer = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timerText').innerText = timeLeft;
+                if(timeLeft <= 0) {
+                    clearInterval(quizTimer);
+                    selectAnswer(0); // Timeout = chọn sai
+                }
+            }, 1000);
+        }
+
+        function selectAnswer(ansIndex) {
+            clearInterval(quizTimer);
+            const isCorrect = (parseInt(ansIndex) === parseInt(currentQuestion.correct));
+            
+            // Ngay lập tức gửi ngầm lên DB
+            fetch(SCRIPT_URL, {
+                method: 'POST',
+                body: JSON.stringify({
+                    action: 'SAVE_ANSWER',
+                    person: activeQuiz.person,
+                    quizID: activeQuiz.quizId,
+                    questionID: currentQuestion.question_id,
+                    answer: ansIndex,
+                    isCorrect: isCorrect
+                })
+            });
+
+            // Chuyển câu tiếp theo ngay lập tức
+            nextQuestion();
+        }
+
+        // ================= XEM LẠI ĐÁP ÁN =================
+        async function reviewQuiz(person, quizId) {
+            Swal.fire({title: 'Đang tải lịch sử...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            
+            try {
+                // Lấy lại cấu trúc đề gốc
+                const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'GET_QUIZ_DATA', quizID: quizId }) });
+                const json = await res.json();
+                const allQuestions = json.questions;
+
+                // Lọc lịch sử của người này
+                const historyData = person === 'Nguyen' ? nguyenHis : kienHis;
+                const myQuizHis = historyData.filter(h => String(h.quiz_id) === String(quizId));
+
+                let html = '';
+                allQuestions.forEach((q, idx) => {
+                    // Tìm record lịch sử tương ứng với question_id này
+                    const record = myQuizHis.find(h => String(h.question_id) === String(q.question_id));
+                    const isCorrect = record ? record.is_correct : false;
+                    const chosenAns = record ? parseInt(record.ans) : 0;
+                    
+                    const borderClass = isCorrect ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50';
+                    const icon = isCorrect ? '<i class="fas fa-check-circle text-green-500 text-xl"></i>' : '<i class="fas fa-times-circle text-red-500 text-xl"></i>';
+
+                    let optsHtml = '';
+                    q.options.forEach((opt, oIdx) => {
+                        const isTrueAns = (oIdx + 1 === parseInt(q.correct));
+                        const isMyAns = (oIdx + 1 === chosenAns);
+                        
+                        let badge = '';
+                        if (isTrueAns) badge = '<span class="ml-2 text-xs font-bold text-green-600 bg-green-200 px-2 py-0.5 rounded">Đáp án đúng</span>';
+                        else if (isMyAns && !isTrueAns) badge = '<span class="ml-2 text-xs font-bold text-red-600 bg-red-200 px-2 py-0.5 rounded">Bạn chọn</span>';
+
+                        const textClass = isTrueAns ? 'text-green-700 font-bold' : (isMyAns ? 'text-red-600 line-through' : 'text-slate-600');
+
+                        optsHtml += `<div class="mb-1 ${textClass}">- ${opt} ${badge}</div>`;
+                    });
+
+                    html += `
+                        <div class="p-5 rounded-2xl border ${borderClass}">
+                            <div class="flex gap-3 items-start mb-3">
+                                ${icon}
+                                <h3 class="font-bold text-slate-800 text-lg">Câu ${idx + 1}: ${q.question}</h3>
+                            </div>
+                            <div class="pl-8">${optsHtml}</div>
+                        </div>
+                    `;
+                });
+
+                document.getElementById('reviewContainer').innerHTML = html;
+                Swal.close();
+                document.getElementById('reviewModal').classList.remove('hidden');
+                document.getElementById('reviewModal').classList.add('flex');
+            } catch (e) {
+                Swal.fire('Lỗi', 'Không thể tải chi tiết', 'error');
+            }
+        }
+
+        function closeReview() {
+            document.getElementById('reviewModal').classList.add('hidden');
+            document.getElementById('reviewModal').classList.remove('flex');
+        }
+
+        // ================= BACKGROUND SYNC =================
+        function handleEnter(e) { if(e.key === 'Enter') optimisticAdd(); }
+        
+        async function backgroundSync(action, payload, forceReloadData = false) {
+            const status = document.getElementById('syncStatus');
+            status.style.opacity = '1';
+            try {
+                await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action, ...payload }) });
+                if(forceReloadData) await initialLoad();
+            } catch(e) { console.error(e); } 
+            finally { status.style.opacity = '0'; }
+        }
+
+        window.onload = initialLoad;
+    </script>
+</body>
+</html>
